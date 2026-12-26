@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0c10">
+<title>Тихий свидетель</title>
+<style>
+  :root { --bg:#0a0c10; --card:#12161e; --line:#262e3c; --text:#e6e9f0; --dim:#8b93a7; --red:#c94a4a; --gold:#c9a96e; --blue:#5a8fd6; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:radial-gradient(120% 60% at 50% 0%, #151a24 0%, var(--bg) 60%) fixed;
+         color:var(--text); font-family:-apple-system,Roboto,Georgia,serif; padding:16px 14px 40px; }
+  .wrap { max-width:480px; margin:0 auto; }
+  .top { display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; }
+  .title { font-size:15px; color:var(--gold); letter-spacing:1px; text-transform:uppercase; font-weight:700; }
+  .mem { font-size:13px; color:var(--dim); }
+  .mem b { color:var(--text); }
+  .bar { height:6px; background:#1a1f2b; border-radius:4px; overflow:hidden; margin:8px 0 18px; }
+  .bar > i { display:block; height:100%; background:linear-gradient(90deg,var(--gold),var(--red)); transition:width .4s; }
+  .imgWrap { border-radius:14px; overflow:hidden; border:1px solid var(--line); margin-bottom:16px; background:#0c0f15; }
+  .imgWrap img { width:100%; display:block; aspect-ratio:16/9; object-fit:cover; }
+  .scene { font-size:16px; line-height:1.65; white-space:pre-wrap; margin-bottom:20px; }
+  .scene.fade { animation:fade .5s ease-out; }
+  @keyframes fade { from{opacity:0; transform:translateY(6px)} to{opacity:1; transform:none} }
+  .choices { display:flex; flex-direction:column; gap:10px; }
+  .choice { text-align:left; background:var(--card); border:1px solid var(--line); color:var(--text);
+            border-radius:12px; padding:14px 16px; font-size:14.5px; line-height:1.4; cursor:pointer; transition:.15s; }
+  .choice:hover { border-color:var(--gold); }
+  .choice:active { transform:scale(.99); }
+  .choice .cost { color:var(--red); font-size:12px; margin-left:6px; }
+  .choice.disabled { opacity:.4; pointer-events:none; }
+  .hint { color:var(--dim); font-size:12px; margin-top:18px; text-align:center; }
+  .end { text-align:center; padding:30px 0; }
+  .end h2 { color:var(--gold); font-size:22px; }
+  .end p { color:var(--dim); font-size:14px; line-height:1.6; }
+  .btn { border:0; border-radius:12px; padding:14px; font-size:15px; font-weight:700; color:#1a1400;
+         background:linear-gradient(180deg,#e6c98a,var(--gold)); width:100%; margin-top:16px; }
+  .btn.ghost { background:none; border:1px solid var(--line); color:var(--text); }
+  .fog { position:fixed; inset:0; pointer-events:none; background:
+         radial-gradient(60% 40% at 50% 100%, rgba(90,143,214,.08), transparent 70%); }
+</style>
+</head>
+<body>
+<div class="fog"></div>
+<div class="wrap">
+  <div class="top">
+    <div class="title">Тихий свидетель</div>
+    <div class="mem">Память: <b id="memVal">100</b>%</div>
+  </div>
+  <div class="bar"><i id="memBar" style="width:100%"></i></div>
+
+  <div id="app"></div>
+  <div class="hint" id="hint">Выбор — цена. Иногда цена — это ты.</div>
+</div>
+
+<script>
+const START_MEM = 100;
+let state = { mem: START_MEM, scene: 's1', flags: {} };
+
+function save() { localStorage.setItem('sw_state', JSON.stringify(state)); }
+function load() {
+  try {
+    const raw = localStorage.getItem('sw_state');
+    if (raw) state = Object.assign(state, JSON.parse(raw));
+  } catch (e) {}
+}
+function reset() {
+  state = { mem: START_MEM, scene: 's1', flags: {} };
+  save(); render();
+}
+
+function applyCost(cost) {
+  if (!cost) return;
+  state.mem = Math.max(0, state.mem - cost);
+  save();
+}
+
+function render() {
+  const app = document.getElementById('app');
+  const hint = document.getElementById('hint');
+  document.getElementById('memVal').textContent = state.mem;
+  document.getElementById('memBar').style.width = state.mem + '%';
+
+  if (state.mem <= 0 && !state.flags.final) {
+    state.flags.final = true;
+    app.innerHTML = '<div class="end"><h2>Пустота</h2><p>Ты забыл, зачем начал. Город продолжает жить, а ты — нет. Ты стал частью чужого долга.</p><button class="btn" onclick="reset()">Начать заново</button></div>';
+    return;
+  }
+
+  const scene = STORY[state.scene];
+  if (!scene) {
+    app.innerHTML = '<div class="end"><h2>Конец акта</h2><p>Продолжение следует.</p><button class="btn ghost" onclick="reset()">Начать заново</button></div>';
+    return;
+  }
+
+  const imgHtml = scene.img ? '<div class="imgWrap"><img src="' + scene.img + '" alt=""></div>' : '';
+  app.innerHTML = imgHtml + '<div class="scene fade" id="sceneText">' + scene.text + '</div>' +
+    '<div class="choices">' + scene.choices.map((c, i) => {
+      const dis = (c.cost && state.mem - c.cost < 0) ? ' disabled' : '';
+      return '<button class="choice' + dis + '" data-i="' + i + '">' + c.label +
+        (c.cost ? '<span class="cost">−' + c.cost + '%</span>' : '') + '</button>';
+    }).join('') + '</div>';
+
+  app.querySelectorAll('.choice').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const c = scene.choices[Number(btn.dataset.i)];
+      if (c.cost) applyCost(c.cost);
+      if (c.set) Object.assign(state.flags, c.set);
+      if (c.next) state.scene = c.next;
+      save(); render();
+    });
+  });
+
+  hint.textContent = state.mem < 40 ? 'Ты почти ничего не помнишь...' :
+                     state.mem < 70 ? 'Память тает. Держись.' :
+                     'Выбор — цена. Иногда цена — это ты.';
+}
+
+const STORY = {
+  s1: { img: 'images/s1.jpg', text: 'Ночь. Трущобы пахнут мокрым камнем и старой бумагой. В аптеке пахнет травами. Старик смотрит на тебя, не поднимая глаз.\n\n— Я помню долг, — говорит он. — Забери. Я готов.', choices: [
+      { label: 'Забрать воспоминание о первом снеге полностью', cost: 0, next: 's2', set: { full: true } },
+      { label: 'Оставить ему крохи — пусть помнит, что было', cost: 5, next: 's2' },
+      { label: 'Спросить, зачем ему это воспоминание', cost: 10, next: 's2', set: { asked: true } }
+  ]},
+  s2: { img: 'images/s2.jpg', text: 'Ты касаешься его виска — и в твою голову входит холод. Снег. Двор. Мальчик.\n\nНо среди чужого есть лишнее: тёмный переулок. Ты. Нож. И твоё тело на земле.', choices: [
+      { label: 'Вглядеться в обрывок', cost: 5, next: 's3', set: { saw: true } },
+      { label: 'Отбросить — это не твоё', cost: 0, next: 's3' },
+      { label: 'Записать на бумагу, пока не забыл', cost: 0, next: 's3', set: { wrote: true } }
+  ]},
+  s3: { img: 'images/s3.jpg', text: 'Квартира. Долговая книга раскрыта. Твоя страница — пустая. Не «ноль», а именно пустая: кто-то стёр запись.\n\nСосед за стеной кашляет.', choices: [
+      { label: 'Искать в книге хоть что-то', cost: 5, next: 's4' },
+      { label: 'Спросить у соседа', cost: 0, next: 's4' },
+      { label: 'Лечь спать. Утро вечера мудренее', cost: 0, next: 's4' }
+  ]},
+  s4: { img: 'images/s4.jpg', text: 'На улице тебя окликают. Женщина в сером.\n\n— Я видела тебя вчера в переулке. Ты был не такой, как сейчас. Ты шёл за собой.\n\nОна ждёт.', choices: [
+      { label: 'Заплатить памятью за её слова', cost: 10, next: 's5', set: { witness: true } },
+      { label: 'Пригрозить ей', cost: 0, next: 's5' },
+      { label: 'Уйти, не слушая', cost: 0, next: 's5' }
+  ]},
+  s5: { img: 'images/s5.jpg', text: 'Архив. Старый клерк смотрит на тебя как на товар.\n\n— Доступ — за воспоминание. Детство (10%) или мать (15%). Выбирай.\n\nТы не помнишь ни того, ни другого.', choices: [
+      { label: 'Отдать детство', cost: 10, next: 's6', set: { archive: true } },
+      { label: 'Отдать мать', cost: 15, next: 's6', set: { archive: true } },
+      { label: 'Отказаться', cost: 0, next: 's6' }
+  ]},
+  s6: { img: 'images/s6.jpg', text: 'В архиве — запись. Неделю назад ты стоял здесь и просил стереть тебе память.\n\nПодпись — твоя. Дата — вчера.', choices: [
+      { label: 'Поверить', cost: 0, next: 's7' },
+      { label: 'Разорвать запись', cost: 5, next: 's7' },
+      { label: 'Найти того, кто стирал', cost: 5, next: 's7' }
+  ]},
+  s7: { img: 'images/s7.jpg', text: 'Ты выходишь. Память держится на честном слове. В кармане — ключ с номером камеры хранения.\n\nПетля уже началась.', choices: [
+      { label: 'Идти к камере хранения', cost: 0, next: 'end1' },
+      { label: 'Вернуться домой', cost: 0, next: 'end2' },
+      { label: 'Найти свидетеля', cost: 0, next: 'end3' }
+  ]},
+  end1: { text: 'Камера. Внутри — твоя фотография. Ты моложе. И записка: «Не ищи. Ты уже пробовал».', choices: [{ label: 'Продолжить', cost: 0, next: 'end' }] },
+  end2: { text: 'Дом. Кровать. Ты закрываешь глаза — и просыпаешься у аптеки. Снег. Двор. Мальчик.\n\nКруг замкнулся.', choices: [{ label: 'Продолжить', cost: 0, next: 'end' }] },
+  end3: { text: 'Ты находишь её. Она улыбается.\n\n— Ты уже приходил. Каждый раз — заново.', choices: [{ label: 'Продолжить', cost: 0, next: 'end' }] },
+  end: { text: 'Первый акт окончен.\n\nТы — и жертва, и убийца, и тот, кто стёр себе память. Вопрос — зачем.', choices: [{ label: 'Начать заново', cost: 0, next: 'reset' }] }
+};
+
+document.querySelector('.hint').addEventListener('click', () => {});
+load(); render();
+</script>
+</body>
+</html>
